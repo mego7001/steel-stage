@@ -1842,6 +1842,10 @@ export function generatePlatformAssembly(inputConfig: PlatformConfig): PlatformA
   // ---------------------------------------------------------------------------
   const bomMap = new Map<string, BOMRow>();
   for (const c of components) {
+    // Cylinders carry operating load (kg), not fabrication steel. They stay in
+    // the hierarchy/summary as operating load and out of the fabrication BOM,
+    // so BOM totals reconcile with summary.totalWeightKg.
+    if (c.category === 'cylinders') continue;
     const roundedLen = c.category.includes('Plate') ? null : Math.round(c.cutLengthMm);
     const key = `${c.mark}|${c.profileName}|${roundedLen ?? c.plateThicknessMm ?? ''}`;
     const existing = bomMap.get(key);
@@ -1997,7 +2001,7 @@ export function generatePlatformAssembly(inputConfig: PlatformConfig): PlatformA
     .filter((c) => c.category === 'cylinders')
     .reduce((s, c) => s + c.weightKg, 0);
   const totalWeightKg = Number((membersWeightKg + platesWeightKg + ladderWeightKg + boltsWeightKg).toFixed(1));
-  const totalSurfaceAreaM2 = Number(components.reduce((s, c) => s + c.surfaceAreaM2, 0).toFixed(2));
+  const totalSurfaceAreaM2 = Number(components.filter((c) => c.category !== 'cylinders').reduce((s, c) => s + c.surfaceAreaM2, 0).toFixed(2));
   const footprintM2 = Number(((config.lengthMm * config.widthMm) / 1e6).toFixed(2));
 
   const hierarchy: AssemblyNode = {

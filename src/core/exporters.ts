@@ -71,7 +71,7 @@ export function exportXLSX(assembly: PlatformAssembly, report: StructuralCalcRep
 
   // Sheet 1: Summary
   const summaryData = [
-    ['StruFrame Parametric Steel Platform Summary'],
+    ['StruFrame Parametric Steel Platform Summary — PRELIMINARY, not for fabrication without licensed-engineer verification'],
     ['Project Title', assembly.config.projectTitle],
     ['Design Code', report.codeLabel],
     ['Steel Grade', assembly.config.steelGrade],
@@ -317,6 +317,9 @@ export function exportSTL(assemblyGroup: THREE.Object3D | null, assembly: Platfo
     });
   }
 
+  if (triangles.length === 0) {
+    throw new Error('STL export blocked: no solid geometry in the viewport scene');
+  }
   // Write valid binary STL buffer (80-byte header + 4-byte count + 50 bytes per tri)
   const buf = new ArrayBuffer(84 + triangles.length * 50);
   const view = new DataView(buf);
@@ -484,7 +487,7 @@ export function exportPDF(
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(14);
   doc.setFont('helvetica', 'bold');
-  doc.text('StruFrame — Structural Steel Design Report', 14, 11);
+  doc.text('StruFrame — Structural Steel Design Report (PRELIMINARY)', 14, 11);
   doc.setFontSize(9);
   doc.setFont('helvetica', 'normal');
   doc.text(`${assembly.config.projectTitle}  |  Code: ${report.codeLabel}  |  Units: mm / kN / kg`, 14, 18);

@@ -26,6 +26,11 @@ import {
   generatePlatformAssembly,
 } from './core/steelEngine';
 import { runStructuralVerification } from './core/structuralCalc';
+import {
+  FABRICATION_FORMATS,
+  fabricationExportBlockers,
+  isValidPlatformConfig,
+} from './core/validation';
 import { EngineeringCode, PlatformConfig, SteelFinish, StructuralSystem } from './core/types';
 
 type ActiveTab = 'viewport' | 'engineering' | 'bom';
@@ -55,7 +60,11 @@ export default function App() {
   const [presets, setPresets] = useState<Array<{ name: string; config: PlatformConfig }>>(() => {
     try {
       const raw = localStorage.getItem(PRESETS_STORAGE_KEY);
-      return raw ? JSON.parse(raw) : [];
+      const parsed = raw ? JSON.parse(raw) : [];
+      // Corrupt/old presets are dropped explicitly, never loaded into the engine.
+      return Array.isArray(parsed)
+        ? parsed.filter((p) => p && typeof p.name === 'string' && isValidPlatformConfig(p.config))
+        : [];
     } catch {
       return [];
     }
@@ -113,7 +122,14 @@ export default function App() {
     window.setTimeout(() => setExportNotice(null), 2600);
   };
 
+  const exportBlockers = fabricationExportBlockers(assembly, report);
+
   const handleExport = (format: ExportFormat) => {
+    if (FABRICATION_FORMATS.includes(format) && exportBlockers.length > 0) {
+      flashNotice(`Fabrication export blocked: ${exportBlockers[0]}`);
+      return;
+    }
+    try {
     if (format === 'csv') {
       exportBOMCsv(assembly);
       flashNotice('Exported BOM CSV cut list');
@@ -122,17 +138,20 @@ export default function App() {
       flashNotice('Exported multi-sheet Excel workbook');
     } else if (format === 'dxf') {
       exportDXF(assembly);
-      flashNotice('Exported layered AutoCAD DXF');
+      flashNotice('Exported DXF 3D wireframe (bounding boxes, mm)');
     } else if (format === 'stl') {
       exportSTL(viewportRef.current?.getAssemblyGroup() ?? null, assembly);
       flashNotice('Exported binary STL solid mesh (mm)');
     } else if (format === 'step') {
       exportSTEP(assembly);
-      flashNotice('Exported STEP AP214 solid assembly');
+      flashNotice('Exported STEP block assembly (rectangular blocks)');
     } else if (format === 'pdf') {
       const snap = viewportRef.current?.captureSnapshot() ?? null;
       exportPDF(assembly, report, snap);
-      flashNotice('Exported PDF engineering report');
+      flashNotice('Exported PDF engineering report (preliminary)');
+    }
+    } catch (err) {
+      flashNotice(err instanceof Error ? err.message : 'Export failed');
     }
   };
 
@@ -145,14 +164,14 @@ export default function App() {
   return (
     <div className="relative h-full w-full flex flex-col overflow-hidden bg-[#e9eef3]">
       {/* Minimal 3-Zone Top Navigation Bar */}
-      <header className="h-13 px-5 bg-white border-b border-slate-200 flex items-center justify-between gap-8 shrink-0 z-30">
+      <header className="h-13 px-3 sm:px-5 bg-white border-b border-slate-200 flex items-center justify-between gap-3 sm:gap-8 shrink-0 z-30">
         {/* Zone 1: Single-line Brand Wordmark */}
         <span className="text-base font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
           StruFrame
         </span>
 
         {/* Zone 2: Clean View Navigation Tabs */}
-        <nav className="flex items-center gap-6">
+        <nav className="flex items-center gap-3 sm:gap-6 min-w-0 overflow-x-auto">
           {[
             { id: 'viewport' as ActiveTab, label: '3D Assembly' },
             { id: 'engineering' as ActiveTab, label: 'Engineering' },
@@ -178,7 +197,7 @@ export default function App() {
         {/* Zone 3: Single Primary Action */}
         <button
           onClick={() => setExportModalOpen(true)}
-          className="px-4 py-1.5 text-xs font-medium text-white bg-[#0f4c81] hover:bg-[#0c3d68] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="px-2.5 sm:px-4 py-1.5 text-xs font-medium text-white bg-[#0f4c81] hover:bg-[#0c3d68] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           Export Package
         </button>
@@ -216,9 +235,15 @@ export default function App() {
             >
               {assembly.summary.columnCount} columns · {assembly.summary.boltCount} bolts ·{' '}
               {assembly.summary.totalWeightKg.toFixed(0)} kg · {config.steelGrade} ·{' '}
-              {report.overallStatus} ({(report.maxUtilization * 100).toFixed(0)}%)
+              {report.overallStatus} ({(report.maxUtilization * 100).toFixed(0)}%) · preliminary
             </div>
           </div>
+
+          {exportBlockers.length > 0 && (
+            <div className="absolute top-16 left-4 z-10 max-w-sm px-3 py-2 bg-red-50 border border-red-300 text-red-800 text-[11px] rounded-md shadow-sm">
+              Fabrication export blocked: {exportBlockers.join('; ')}
+            </div>
+          )}
 
           {/* Left Collapsible Drawers (Parameters OR Assembly Hierarchy) */}
           {leftDrawer === 'params' && (
@@ -278,7 +303,7 @@ export default function App() {
                   : 'opacity-100 translate-y-0'
               }`}
             >
-              <div className="flex flex-wrap items-center justify-center gap-3 px-4 py-2 bg-white/95 border border-slate-300/90 rounded-lg shadow-lg">
+              <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3 px-3 sm:px-4 py-2 bg-white/95 border border-slate-300/90 rounded-lg shadow-lg max-h-[42vh] overflow-y-auto">
                 {/* Drawer Toggles */}
                 <div className="flex items-center gap-1">
                   <button
@@ -451,13 +476,14 @@ export default function App() {
 
         {/* BOM & Exports View */}
         {activeTab === 'bom' && (
-          <BomExportView assembly={assembly} onExport={handleExport} />
+          <BomExportView assembly={assembly} onExport={handleExport} exportBlockers={exportBlockers} />
         )}
       </main>
 
       {/* Export Modal */}
       {exportModalOpen && (
         <ExportModal
+          exportBlockers={exportBlockers}
           projectTitle={config.projectTitle}
           onClose={() => setExportModalOpen(false)}
           onExport={handleExport}

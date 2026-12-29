@@ -2,7 +2,5 @@
   "name": "Remix StruFrame",
   "description": "Parametric 3D steel platform design, engineering verification, BOM, and CAD export application.",
   "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
+  "majorCapabilities": []
 }

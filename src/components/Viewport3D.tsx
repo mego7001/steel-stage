@@ -122,6 +122,13 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
       _camGoalPos.set(lengthMm * 0.92, heightMm + 560, widthMm * 1.48);
     }
 
+    // Portrait/narrow viewports need a farther camera or the model crops out.
+    const aspect = camera.aspect || 1;
+    if (aspect < 1) {
+      const scale = Math.min(2.4, Math.pow(1 / aspect, 0.75));
+      _camGoalPos.sub(_camGoalTarget).multiplyScalar(scale).add(_camGoalTarget);
+    }
+
     if (instant) {
       camera.position.copy(_camGoalPos);
       controls.target.copy(_camGoalTarget);

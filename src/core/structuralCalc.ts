@@ -325,28 +325,50 @@ export function runStructuralVerification(assembly: PlatformAssembly): Structura
   });
 
   // ---------------------------------------------------------------------------
+  // 7b. Lateral stability guard: a frame with no bracing in either direction
+  // has no verified lateral load path. This is a hard FAIL, never a silent PASS.
+  // ---------------------------------------------------------------------------
+  if (config.longBracing === 'NONE' && config.transBracing === 'NONE') {
+    checks.push({
+      id: 'CHK-STAB-BRACING',
+      memberGroup: 'Whole Frame',
+      checkName: 'Lateral Stability (bracing)',
+      clause: code === 'EC3' ? 'EN 1993-1-1 §5.2' : code === 'AISC360' ? 'AISC Ch. C' : 'BS 5950 §2.4',
+      demand: Number(totalLateralWindKn.toFixed(2)),
+      capacity: 0,
+      unit: 'kN',
+      ratio: 1.5,
+      status: 'FAIL',
+      formula: 'No longitudinal and no transverse bracing: no verified lateral load path',
+    });
+  }
+
+  // ---------------------------------------------------------------------------
   // 8. Cylinder Support Saddle / Collar Ring Bearing Verification
   // ---------------------------------------------------------------------------
   if (config.includeCylinders && config.cylinderCount > 0) {
     const ulsPerCylKn = (gammaG * config.cylinderWeightKg * g) / 1000;
     const nSupports = config.cylinderOrientation === 'horizontal' ? 2 : 1;
     const demandSupKn = ulsPerCylKn / nSupports;
-    const supportAreaMm2 =
+    // Preliminary weld-throat basis (declared, not a bearing-area claim):
+    // two 5 mm fillet welds over an effective contact length of 0.4*D (horizontal)
+    // or half the collar circumference (vertical), shear strength 0.3*fu.
+    const weldLengthMm =
       config.cylinderOrientation === 'horizontal'
-        ? Math.max(1200, (config.cylinderDiameterMm + 140) * 14 * 1.8)
-        : Math.max(1800, Math.PI * (config.cylinderDiameterMm + 60) * 16 * 0.45);
-    const capSupKn = (phiB * supportAreaMm2 * (fy * 0.65)) / 1000;
+        ? 2 * Math.min(600, config.cylinderDiameterMm * 0.4)
+        : Math.PI * (config.cylinderDiameterMm + 60) * 0.5;
+    const capSupKn = (phiB * weldLengthMm * 5 * (fu * 0.3)) / 1000 / gammaM2;
     checks.push({
       id: 'CHK-CYL-SUP',
       memberGroup: `Cylinder ${config.cylinderOrientation === 'horizontal' ? 'Saddle' : 'Collar Ring'} (Ø${config.cylinderDiameterMm})`,
-      checkName: 'Support Bearing & Yield',
+      checkName: 'Support Weld (preliminary)',
       clause: code === 'EC3' ? 'EN 1993-1-6 / §6.2' : code === 'AISC360' ? 'AISC Ch. J10' : 'BS 5950 §4.5',
       demand: Number(demandSupKn.toFixed(2)),
       capacity: Number(capSupKn.toFixed(2)),
       unit: 'kN',
       ratio: demandSupKn / Math.max(0.1, capSupKn),
       status: statusOf(demandSupKn / Math.max(0.1, capSupKn)),
-      formula: `${config.cylinderCount}× ${config.cylinderWeightKg} kg (${ulsPerCylKn.toFixed(1)} kN ULS / ${nSupports} supports)`,
+      formula: `${config.cylinderCount}× ${config.cylinderWeightKg} kg (${ulsPerCylKn.toFixed(1)} kN ULS / ${nSupports} supports); 2×5 mm fillet weld, L=${Math.round(weldLengthMm)} mm, preliminary`,
     });
   }
 
@@ -380,12 +402,20 @@ export function runStructuralVerification(assembly: PlatformAssembly): Structura
 
   let maxUtilization = 0;
   let governingCheck = checks[0]?.checkName ?? 'N/A';
+  let hasInvalidCheck = false;
   for (const chk of checks) {
+    if (!Number.isFinite(chk.ratio) || !Number.isFinite(chk.demand) || !Number.isFinite(chk.capacity)) {
+      // Invalid data must never read as PASS (NaN comparisons are always false).
+      hasInvalidCheck = true;
+      governingCheck = `${chk.memberGroup} — ${chk.checkName} (invalid data)`;
+      continue;
+    }
     if (chk.ratio > maxUtilization) {
       maxUtilization = chk.ratio;
-      governingCheck = `${chk.memberGroup} — ${chk.checkName}`;
+      if (!hasInvalidCheck) governingCheck = `${chk.memberGroup} — ${chk.checkName}`;
     }
   }
+  if (hasInvalidCheck) maxUtilization = Math.max(maxUtilization, 1.5);
 
   return {
     code,

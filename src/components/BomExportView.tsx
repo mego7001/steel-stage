@@ -4,6 +4,7 @@ import { PlatformAssembly } from '../core/types';
 interface BomExportViewProps {
   assembly: PlatformAssembly;
   onExport: (format: 'dxf' | 'stl' | 'step' | 'pdf' | 'xlsx' | 'csv') => void;
+  exportBlockers?: string[];
 }
 
 const EXPORT_ITEMS: Array<{
@@ -11,15 +12,15 @@ const EXPORT_ITEMS: Array<{
   title: string;
   desc: string;
 }> = [
-  { id: 'dxf', title: 'DXF (AutoCAD)', desc: 'Layered 3D wireframe, bolt points & mm dimensions' },
+  { id: 'dxf', title: 'DXF (AutoCAD)', desc: 'Bounding-box wireframe, bolt points & mm — not a fabrication drawing' },
   { id: 'stl', title: 'STL (Binary 3D)', desc: 'Watertight solid mesh exported in millimeters' },
-  { id: 'step', title: 'STEP (AP214)', desc: 'ISO-10303-21 solid B-Rep assembly hierarchy' },
+  { id: 'step', title: 'STEP (AP214)', desc: 'Rectangular block per part — reference only' },
   { id: 'pdf', title: 'PDF Report', desc: 'Engineering checks, 3D snapshot & full BOM' },
   { id: 'xlsx', title: 'XLSX Workbook', desc: 'Summary, cut list, calcs & assembly sheets' },
   { id: 'csv', title: 'CSV Cut List', desc: 'Spreadsheet-ready BOM with lengths & masses' },
 ];
 
-export function BomExportView({ assembly, onExport }: BomExportViewProps) {
+export function BomExportView({ assembly, onExport, exportBlockers = [] }: BomExportViewProps) {
   const { summary, bom } = assembly;
   const totalQty = bom.reduce((s, r) => s + r.qty, 0);
 
@@ -92,15 +93,27 @@ export function BomExportView({ assembly, onExport }: BomExportViewProps) {
           </div>
         </div>
 
+        {exportBlockers.length > 0 && (
+          <div className="px-3 py-2 bg-red-50 border border-red-300 text-red-800 text-[11px] rounded-md">
+            Fabrication export blocked: {exportBlockers.join('; ')}. PDF/XLSX reports remain available, labelled preliminary.
+          </div>
+        )}
+        <p className="text-[11px] text-slate-500">
+          Cylinder operating load ({summary.cylindersWeightKg.toFixed(0)} kg) is excluded from fabrication BOM and total steel weight.
+        </p>
+
         {/* Export Cards */}
         <section className="space-y-3">
           <h2 className="text-base font-semibold text-slate-900">Export CAD & Fabrication Package</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {EXPORT_ITEMS.map((item) => (
+            {EXPORT_ITEMS.map((item) => {
+              const blocked = exportBlockers.length > 0 && ['dxf', 'stl', 'step', 'csv'].includes(item.id);
+              return (
               <button
                 key={item.id}
+                disabled={blocked}
                 onClick={() => onExport(item.id)}
-                className="flex items-center justify-between px-4 py-3 bg-white border border-slate-200 hover:border-[#0f4c81] hover:bg-blue-50/30 rounded-lg text-left transition-colors cursor-pointer group"
+                className={`flex items-center justify-between px-4 py-3 bg-white border rounded-lg text-left transition-colors group ${blocked ? 'border-slate-200 opacity-45 cursor-not-allowed' : 'border-slate-200 hover:border-[#0f4c81] hover:bg-blue-50/30 cursor-pointer'}`}
               >
                 <div className="min-w-0 pr-3">
                   <div className="text-sm font-semibold text-slate-900">{item.title}</div>
@@ -108,7 +121,8 @@ export function BomExportView({ assembly, onExport }: BomExportViewProps) {
                 </div>
                 <Download className="w-4 h-4 text-slate-400 group-hover:text-[#0f4c81] shrink-0" />
               </button>
-            ))}
+              );
+            })}
           </div>
         </section>
 
